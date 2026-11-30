@@ -1,5 +1,7 @@
 # PTT Ticket Alert Bot
 
+[English](#ptt-ticket-alert-bot) | [繁體中文](#繁體中文版)
+
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-Web%20Service-000000?logo=flask)
 ![Telegram](https://img.shields.io/badge/Telegram-Bot%20API-26A5E4?logo=telegram&logoColor=white)
@@ -171,5 +173,180 @@ Article retrieval failures currently return empty content, which may cause body-
 - [ ] Explore NLP-based post classification and ticket-market analytics.
 
 ## Author
+
+Yu-shan Huang
+
+---
+
+# 繁體中文版
+
+## PTT 票券即時通知機器人
+
+輕量化的近即時資料擷取與自動通知服務，持續監控台灣 PTT Drama-Ticket 票券交易板，並將符合條件的文章推送至 Telegram。
+
+## 專案介紹
+
+票券交易文章更新速度快，人工反覆查看看板的效率較低。本專案結合 RSS 資料擷取、HTML 解析、可設定的關鍵字篩選，以及定期輪詢觸發的自動通知，降低人工搜尋票券的成本。
+
+本專案展示 Python 自動化、外部 API 整合、資料處理及雲端部署設定等工程能力。
+
+## 主要功能
+
+- **自動資料擷取：** 預設每 30 秒輪詢 PTT Drama-Ticket Atom Feed。
+- **文章內容解析：** 使用 Requests 與 BeautifulSoup 擷取文章內文。
+- **關鍵字篩選：** 比對標題與內文，符合任一關鍵字即可通過，不區分英文大小寫。
+- **去重機制：** 在目前程序的生命週期內，以記憶體記錄已處理的文章 URL。
+- **Telegram 通知：** 推送文章標題、前 200 字內容摘要及原始連結。
+- **運行監控：** 提供 HTTP 狀態端點及應用程式日誌。
+- **部署設定：** 使用 Flask、Gunicorn 與 Render 服務設定。
+
+## 系統架構
+
+```mermaid
+flowchart TD
+    A[PTT Drama-Ticket Atom Feed] --> B[定期擷取 RSS 資料]
+    B --> C{URL 是否已處理}
+    C -->|是| D[略過]
+    C -->|否| E[擷取並解析文章]
+    E --> F{是否符合關鍵字}
+    F -->|否| G[記錄已處理 URL]
+    F -->|是| H[組合通知內容]
+    H --> I[Telegram Bot API]
+    I -->|HTTP 成功| G
+    I -->|請求失敗| J[文章仍在 Feed 時於後續輪詢重試]
+```
+
+監控程式以 daemon thread 的方式在 Flask 應用程式程序中執行。每次輪詢處理 Feed 中可取得的文章，通知請求成功或文章不符合篩選條件時，會記錄其 URL。
+
+## 技術架構
+
+| 類別 | 技術 |
+| --- | --- |
+| 程式語言 | Python 3.11 |
+| Feed 資料擷取 | Feedparser |
+| HTTP 請求 | Requests |
+| HTML 解析 | BeautifulSoup4 |
+| Web 服務 | Flask、Gunicorn |
+| 通知服務 | Telegram Bot API |
+| 雲端部署 | Render |
+| 套件管理 | pip、Poetry |
+
+## 通知範例
+
+以下為示意內容，並非真實票券文章：
+
+```text
+📌 [讓票] 五月天演唱會
+
+📝 票券相關資訊與文章內容摘要……
+
+🔗 https://www.ptt.cc/bbs/Drama-Ticket/...
+```
+
+## 快速開始
+
+### 1. 安裝相依套件
+
+需要 Python 3.11。以下指令適用於 POSIX shell。
+
+```bash
+git clone https://github.com/ykxzz83/ptt-ticket-alert-bot.git
+cd ptt-ticket-alert-bot
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. 設定 Telegram 與關鍵字
+
+透過 [BotFather](https://t.me/BotFather) 建立 Telegram Bot，開啟與 Bot 的對話，並取得接收通知的 Chat ID。
+
+```bash
+export TELEGRAM_BOT_TOKEN="your-bot-token"
+export TELEGRAM_CHAT_ID="your-chat-id"
+export KEYWORDS="五月天,mayday"
+export POLL_INTERVAL=30
+```
+
+| 環境變數 | 必填 | 預設值／用途 |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | 是 | Telegram Bot 憑證 |
+| `TELEGRAM_CHAT_ID` | 是 | 接收通知的聊天室識別碼 |
+| `KEYWORDS` | 否 | 預設空白，通知所有文章；以逗號分隔，採 OR 比對 |
+| `POLL_INTERVAL` | 否 | `30` 秒，每次處理週期之間的等待時間 |
+| `PTT_RSS_URL` | 否 | `https://www.ptt.cc/atom/Drama-Ticket.xml` |
+
+請勿將憑證提交至版本控制系統。程式直接讀取環境變數，不會自動載入本機 .env 檔案。
+
+### 3. 啟動服務
+
+```bash
+gunicorn --workers 1 --bind 127.0.0.1:8000 app:app
+```
+
+請使用單一 Worker，避免重複啟動監控迴圈。服務啟動時，Feed 中既有且符合條件的文章也可能觸發通知。
+
+### 4. 檢查服務狀態
+
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+預期回應：
+
+```json
+{"status":"healthy"}
+```
+
+| API 端點 | 說明 |
+| --- | --- |
+| `GET /` | 服務狀態與目前設定的關鍵字 |
+| `GET /health` | 基本 HTTP 存活檢查 |
+
+健康檢查端點不會驗證 RSS 可用性、Telegram 通知是否成功或背景執行緒是否正常。
+
+## 專案目錄結構
+
+```text
+ptt-ticket-alert-bot/
+├── app.py              # Feed 擷取、篩選、通知及 HTTP 端點
+├── render.yaml         # Render Web 服務部署設定
+├── requirements.txt    # pip 相依套件
+├── pyproject.toml      # Poetry 專案設定
+├── poetry.lock         # Poetry 套件版本鎖定
+├── .gitignore
+└── README.md
+```
+
+## 雲端部署
+
+專案包含 Render 服務設定檔 `render.yaml`。
+
+將 GitHub Repository 連接至 Render，設定必要的 Telegram 環境變數，並確認建置流程會安裝相依套件（例如執行 `pip install -r requirements.txt`）。目前設定檔的建置指令為空白，需確認部署環境的套件安裝流程。
+
+目前設定的啟動指令為 `gunicorn app:app`。由於採用記憶體去重架構，建議維持單一 Worker 與單一服務實例。服務設定已啟用自動部署。
+
+## 工程設計取捨與目前限制
+
+| 目前設計 | 技術取捨 |
+| --- | --- |
+| 定期輪詢 | 架構簡單，但通知延遲受輪詢週期、Feed 更新速度及網路請求影響 |
+| 記憶體 URL 去重 | 不需要外部資料庫，但重啟後紀錄會消失，且記憶體使用量會隨時間增加 |
+| Web 程序內的背景執行緒 | 降低基礎設施複雜度，但監控功能與 Web 程序生命週期耦合 |
+| 字串關鍵字比對 | 容易設定，但無法可靠區分讓票與徵票文章 |
+| 基本健康檢查 | 可確認 HTTP 服務是否回應，但無法確認端到端資料流程健康狀態 |
+
+文章擷取失敗時目前會回傳空白內容，可能漏掉僅出現在內文的關鍵字。Telegram HTTP 請求失敗時，若文章仍存在於 Feed，後續輪詢可再次嘗試通知。目前沒有持久化重試佇列，也不保證恰好一次（exactly-once）傳遞。
+
+## 未來開發方向
+
+- [ ] 使用 Redis 或資料庫持久化已處理的文章識別碼。
+- [ ] 將資料擷取 Worker 與 HTTP Web 服務分離。
+- [ ] 新增單元測試、整合測試及持續整合（CI）。
+- [ ] 改善請求逾時、重試策略及資料流程健康監控。
+- [ ] 擷取藝人、日期、場地、票券數量及價格等結構化欄位。
+- [ ] 探索 NLP 文章分類及票券市場資料分析。
+
+## 作者
 
 Yu-shan Huang
