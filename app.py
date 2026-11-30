@@ -3,141 +3,61 @@ import os
 import threading
 import time
 
-import feedparser
-import requests
-from bs4 import BeautifulSoup
 from flask import Flask, jsonify
+from collector import fetch_feed, fetch_article
+from dedup import TTLCache
+from filters import matches_keywords
+from notifier import format_message, send_message
 
 app = Flask(__name__)
-
-RSS_URL = os.getenv("PTT_RSS_URL", "https://www.ptt.cc/atom/Drama-Ticket.xml")
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
-POLL_INTERVAL = int(os.getenv("POLL_INTERVAL", "30"))
-KEYWORDS = [
-    keyword.strip().lower()
-    for keyword in os.getenv("KEYWORDS", "").split(",")
-    if keyword.strip()
-]
-
-REQUEST_TIMEOUT = 10
-PREVIEW_LENGTH = 200
-sent_links: set[str] = set()
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-)
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+RSS_URL = os.getenv("PTT_RSS_URL", "https://www.ptt.cc/atom/Drama-Ticket.xml")
+POLL_INTERVAL = max(1, int(os.getenv("POLL_INTERVAL", "30")))
+KEYWORDS = [word.strip() for word in os.getenv("KEYWORDS", "").split(",") if word.strip()]
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+processed = TTLCache()
+last_success = None
 
-
-def fetch_article_content(link: str) -> str:
-    """Fetch and extract the main text from a PTT article."""
-    try:
-        response = requests.get(
-            link,
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=REQUEST_TIMEOUT,
-        )
-        response.raise_for_status()
-        response.encoding = "utf-8"
-
-        soup = BeautifulSoup(response.text, "html.parser")
-        content = soup.find("div", id="main-content")
-        return content.get_text(" ", strip=True) if content else ""
-    except requests.RequestException as exc:
-        logger.warning("Failed to fetch article %s: %s", link, exc)
-        return ""
-
-
-def matches_keywords(title: str, content: str) -> bool:
-    """Return True when no filter is configured or a keyword is matched."""
-    if not KEYWORDS:
-        return True
-
-    text = f"{title} {content}".lower()
-    return any(keyword in text for keyword in KEYWORDS)
-
-
-def send_telegram_message(text: str) -> bool:
-    """Send an alert through the Telegram Bot API."""
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        logger.error("Telegram credentials are not configured.")
-        return False
-
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-
-    try:
-        response = requests.post(
-            url,
-            json={"chat_id": TELEGRAM_CHAT_ID, "text": text},
-            timeout=REQUEST_TIMEOUT,
-        )
-        response.raise_for_status()
-        return True
-    except requests.RequestException as exc:
-        logger.error("Failed to send Telegram alert: %s", exc)
-        return False
-
-
-def process_feed() -> None:
-    """Process one snapshot of the configured RSS feed."""
-    feed = feedparser.parse(RSS_URL)
-
-    if getattr(feed, "bozo", False):
-        logger.warning("RSS parser reported an issue: %s", feed.bozo_exception)
-
-    for entry in feed.entries:
-        title = entry.title.strip()
-        link = entry.link
-
-        if link in sent_links:
+def process_feed():
+    for entry in fetch_feed(RSS_URL):
+        title, link = entry.get("title", ""), entry.get("link")
+        if not link or link in processed:
             continue
-
-        content = fetch_article_content(link)
-
-        if not matches_keywords(title, content):
-            sent_links.add(link)
+        try:
+            content = fetch_article(link)
+        except Exception:
+            logger.warning("Article retrieval failed; will retry on next poll")
             continue
+        if not matches_keywords(title, content, KEYWORDS):
+            processed.add(link)
+        elif send_message(TOKEN, CHAT_ID, format_message(title, content, link)):
+            processed.add(link)
+            logger.info("Alert sent")
 
-        preview = content[:PREVIEW_LENGTH]
-        if len(content) > PREVIEW_LENGTH:
-            preview += "..."
-
-        message = f"📌 {title}\n\n📝 {preview}\n\n🔗 {link}"
-
-        if send_telegram_message(message):
-            sent_links.add(link)
-            logger.info("Alert sent: %s", title)
-
-
-def monitor_rss() -> None:
-    """Continuously poll the RSS feed for new ticket posts."""
-    logger.info("PTT ticket monitor started. Poll interval: %s seconds", POLL_INTERVAL)
-
+def monitor():
+    global last_success
     while True:
         try:
             process_feed()
+            last_success = time.time()
         except Exception:
-            logger.exception("Unexpected error while processing RSS feed")
-
+            logger.warning("Feed processing failed; will retry on next poll")
         time.sleep(POLL_INTERVAL)
-
 
 @app.get("/")
 def home():
-    return jsonify(
-        status="ok",
-        service="ptt-ticket-alert-bot",
-        keyword_filter=KEYWORDS,
-    )
-
+    return jsonify(status="ok", service="ptt-ticket-alert-bot", keyword_filter=KEYWORDS,
+                   last_completed_poll=last_success)
 
 @app.get("/health")
 def health():
     return jsonify(status="healthy")
 
+def start_monitor():
+    threading.Thread(target=monitor, daemon=True, name="rss-monitor").start()
 
-# Start one background monitor for the current application process.
-monitor_thread = threading.Thread(target=monitor_rss, daemon=True, name="rss-monitor")
-monitor_thread.start()
+if __name__ == "__main__":
+    start_monitor()
+    app.run(use_reloader=False)
