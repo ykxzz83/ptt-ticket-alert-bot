@@ -61,7 +61,7 @@ The monitor runs in a daemon thread within the Flask application process. Each p
 Illustrative output (not a live listing):
 
 ```text
-📌 [讓票] 五月天演唱會
+📌 [讓票] 周杰倫演唱會
 
 📝 Article preview containing ticket details...
 
@@ -89,7 +89,7 @@ Create a Telegram bot using [BotFather](https://t.me/BotFather), start a convers
 ```bash
 export TELEGRAM_BOT_TOKEN="your-bot-token"
 export TELEGRAM_CHAT_ID="your-chat-id"
-export KEYWORDS="五月天,mayday"
+export KEYWORDS="周杰倫,Jay Chou"
 export POLL_INTERVAL=30
 ```
 
@@ -236,7 +236,7 @@ flowchart TD
 以下為示意內容，並非真實票券文章：
 
 ```text
-📌 [讓票] 五月天演唱會
+📌 [讓票] 周杰倫演唱會
 
 📝 票券相關資訊與文章內容摘要……
 
@@ -264,7 +264,7 @@ pip install -r requirements.txt
 ```bash
 export TELEGRAM_BOT_TOKEN="your-bot-token"
 export TELEGRAM_CHAT_ID="your-chat-id"
-export KEYWORDS="五月天,mayday"
+export KEYWORDS="周杰倫,Jay Chou"
 export POLL_INTERVAL=30
 ```
 
