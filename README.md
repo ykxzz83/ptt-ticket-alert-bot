@@ -9,6 +9,10 @@
 
 A lightweight, near-real-time data ingestion and notification service that monitors Taiwan's PTT Drama-Ticket board and delivers relevant ticket listings to Telegram.
 
+## V2 implementation notes
+
+The database-free V2 uses a bounded in-memory TTL cache (10,000 URLs, seven days), modular collection/filtering/notification code, HTTP timeouts and bounded GET retries with exponential backoff, and conservative regex extraction of labeled dates, prices and quantities. Telegram failures are retried on later polls rather than immediately to reduce duplicate delivery risk. Gunicorn starts the monitor after worker initialization; use one worker and one instance. Run tests with `python -m pytest -q` after installing pytest. GitHub Actions runs the test suite. Restart-related duplicates remain possible. The example notification is illustrative, not a verified screenshot.
+
 ## Overview
 
 Ticket exchange posts can appear and disappear quickly, making manual monitoring inefficient. This project automates the discovery process by combining RSS ingestion, HTML parsing, configurable keyword matching, and event-driven notifications based on periodic polling.
@@ -165,9 +169,10 @@ Article retrieval failures currently return empty content, which may cause body-
 
 ## Roadmap
 
-- [ ] Persist processed article IDs using Redis or a database.
+- [ ] Evaluate restart-related duplicates without introducing a database.
 - [ ] Separate the ingestion worker from the HTTP service.
-- [ ] Add unit tests, integration tests, and continuous integration.
+- [x] Add initial unit tests and continuous integration configuration.
+- [ ] Expand integration tests.
 - [ ] Improve request timeouts, retry policies, and pipeline health monitoring.
 - [ ] Extract structured ticket attributes such as artist, date, venue, quantity, and price.
 - [ ] Explore NLP-based post classification and ticket-market analytics.
@@ -183,6 +188,10 @@ Yu-shan Huang
 ## PTT 票券即時通知機器人
 
 輕量化的近即時資料擷取與自動通知服務，持續監控台灣 PTT Drama-Ticket 票券交易板，並將符合條件的文章推送至 Telegram。
+
+## V2 實作說明
+
+維持無資料庫架構，使用最多 10,000 筆、七天有效期的記憶體快取，拆分擷取、篩選及通知模組，加入 HTTP 逾時與 GET 指數退避重試，並以 Regex 擷取有明確標籤的日期、票價與張數。Telegram 失敗於後續輪詢重試。Gunicorn 在 Worker 初始化後啟動監控，請維持單一 Worker 與單一實例。安裝 pytest 後可執行 `python -m pytest -q`，GitHub Actions 亦會執行測試。重啟仍可能重複通知，通知範例並非實際截圖。
 
 ## 專案介紹
 
@@ -340,9 +349,10 @@ ptt-ticket-alert-bot/
 
 ## 未來開發方向
 
-- [ ] 使用 Redis 或資料庫持久化已處理的文章識別碼。
+- [ ] 在不引入資料庫的前提下評估重啟造成的重複通知。
 - [ ] 將資料擷取 Worker 與 HTTP Web 服務分離。
-- [ ] 新增單元測試、整合測試及持續整合（CI）。
+- [x] 新增初步單元測試與 CI 設定。
+- [ ] 擴充整合測試。
 - [ ] 改善請求逾時、重試策略及資料流程健康監控。
 - [ ] 擷取藝人、日期、場地、票券數量及價格等結構化欄位。
 - [ ] 探索 NLP 文章分類及票券市場資料分析。
