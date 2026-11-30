@@ -1,135 +1,174 @@
 # PTT Ticket Alert Bot
 
-A lightweight real-time monitoring service for Taiwan's PTT Drama-Ticket board. It polls the board's RSS feed, retrieves article content, optionally filters posts by keywords, and sends matching ticket alerts to Telegram.
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-Web%20Service-000000?logo=flask)
+![Telegram](https://img.shields.io/badge/Telegram-Bot%20API-26A5E4?logo=telegram&logoColor=white)
+![Render](https://img.shields.io/badge/Render-Deployment%20Config-46E3B7?logo=render)
 
-## Features
+A lightweight, near-real-time data ingestion and notification service that monitors Taiwan's PTT Drama-Ticket board and delivers relevant ticket listings to Telegram.
 
-- Monitor the PTT Drama-Ticket RSS feed automatically
-- Scrape article content with Requests and BeautifulSoup
-- Optional keyword filtering through an environment variable
-- Avoid duplicate notifications during the current process lifetime
-- Send alerts through the Telegram Bot API
-- Configurable polling interval
-- Health endpoint for deployment monitoring
-- Deploy with Flask, Gunicorn, and Render
+## Overview
 
-## Architecture
+Ticket exchange posts can appear and disappear quickly, making manual monitoring inefficient. This project automates the discovery process by combining RSS ingestion, HTML parsing, configurable keyword matching, and event-driven notifications based on periodic polling.
 
-```text
-PTT Drama-Ticket
-       |
-       v
-    RSS Feed
-       |
-       v
-  feedparser
-       |
-       v
-Article Retrieval
-Requests + BeautifulSoup
-       |
-       v
- Optional Keyword Filter
-       |
-       v
- In-memory Deduplication
-       |
-       v
- Telegram Bot API
+The project demonstrates practical Python automation, external API integration, data processing, and cloud deployment configuration.
+
+## Key Features
+
+- **Automated ingestion:** Poll the PTT Drama-Ticket Atom feed every 30 seconds by default.
+- **Content extraction:** Retrieve article text using Requests and BeautifulSoup.
+- **Configurable filtering:** Match any configured keyword against the article title or body, case-insensitively.
+- **Deduplication:** Track processed article URLs in memory during the current process lifetime.
+- **Telegram integration:** Deliver matching posts with a title, a 200-character preview, and a source link.
+- **Operational visibility:** Provide HTTP status endpoints and application logging.
+- **Deployment configuration:** Run the Flask application through Gunicorn with a Render service definition.
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    A[PTT Drama-Ticket Atom Feed] --> B[Periodic RSS Ingestion]
+    B --> C{URL Already Processed?}
+    C -->|Yes| D[Skip]
+    C -->|No| E[Fetch and Parse Article]
+    E --> F{Keyword Match?}
+    F -->|No| G[Record Processed URL]
+    F -->|Yes| H[Format Notification]
+    H --> I[Telegram Bot API]
+    I -->|HTTP Success| G
+    I -->|Request Failure| J[Retry on Subsequent Poll if Still in Feed]
 ```
 
-## Tech Stack
+The monitor runs in a daemon thread within the Flask application process. Each polling cycle processes the available feed entries. URLs are recorded after a successful notification request or when an article does not match the filter.
 
-- Python 3.11
-- Flask
-- Requests
-- Feedparser
-- BeautifulSoup4
-- Gunicorn
-- Telegram Bot API
-- Render
+## Technology Stack
+
+| Layer | Technology |
+| --- | --- |
+| Language | Python 3.11 |
+| Feed ingestion | Feedparser |
+| HTTP requests | Requests |
+| HTML parsing | BeautifulSoup4 |
+| Web service | Flask, Gunicorn |
+| Notification | Telegram Bot API |
+| Deployment | Render |
+| Dependency management | pip, Poetry |
+
+## Example Notification
+
+Illustrative output (not a live listing):
+
+```text
+📌 [讓票] 五月天演唱會
+
+📝 Article preview containing ticket details...
+
+🔗 https://www.ptt.cc/bbs/Drama-Ticket/...
+```
+
+## Getting Started
+
+### 1. Install dependencies
+
+Requires Python 3.11. The following commands use a POSIX shell.
+
+```bash
+git clone https://github.com/ykxzz83/ptt-ticket-alert-bot.git
+cd ptt-ticket-alert-bot
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Configure Telegram and filtering
+
+Create a Telegram bot using [BotFather](https://t.me/BotFather), start a conversation with the bot, and obtain the destination chat ID.
+
+```bash
+export TELEGRAM_BOT_TOKEN="your-bot-token"
+export TELEGRAM_CHAT_ID="your-chat-id"
+export KEYWORDS="五月天,mayday"
+export POLL_INTERVAL=30
+```
+
+| Environment variable | Required | Default / purpose |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Yes | Telegram bot credential |
+| `TELEGRAM_CHAT_ID` | Yes | Destination chat identifier |
+| `KEYWORDS` | No | Empty; send all posts. Comma-separated keywords use OR matching |
+| `POLL_INTERVAL` | No | `30` seconds between processing cycles |
+| `PTT_RSS_URL` | No | `https://www.ptt.cc/atom/Drama-Ticket.xml` |
+
+Keep credentials out of version control. The application reads environment variables directly; it does not automatically load a local .env file.
+
+### 3. Start the service
+
+```bash
+gunicorn --workers 1 --bind 127.0.0.1:8000 app:app
+```
+
+Use a single worker to avoid duplicate monitoring loops. On startup, matching entries already present in the feed may also trigger notifications.
+
+### 4. Check the service
+
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+Expected response:
+
+```json
+{"status":"healthy"}
+```
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /` | Service status and configured keyword filter |
+| `GET /health` | Basic HTTP liveness check |
+
+The health endpoint does not verify RSS availability, Telegram delivery, or background-thread health.
 
 ## Project Structure
 
 ```text
-.
-├── app.py              # Application and RSS monitoring logic
-├── render.yaml         # Render deployment configuration
-├── requirements.txt    # Python dependencies
+ptt-ticket-alert-bot/
+├── app.py              # Feed ingestion, filtering, notifications, and HTTP endpoints
+├── render.yaml         # Render web-service configuration
+├── requirements.txt    # pip dependencies
 ├── pyproject.toml      # Poetry project configuration
 ├── poetry.lock         # Locked Poetry dependencies
 ├── .gitignore
 └── README.md
 ```
 
-## How It Works
-
-1. Poll the PTT Drama-Ticket RSS feed.
-2. Skip posts already processed during the current session.
-3. Fetch and parse each new article.
-4. Apply keyword filtering when `KEYWORDS` is configured.
-5. Build a short article preview.
-6. Send matching posts to Telegram.
-
-## Configuration
-
-Configure the application with environment variables. API tokens and credentials should never be committed to the repository.
-
-| Variable | Required | Description |
-| --- | --- | --- |
-| `TELEGRAM_BOT_TOKEN` | Yes | Telegram bot token |
-| `TELEGRAM_CHAT_ID` | Yes | Destination chat ID |
-| `KEYWORDS` | No | Comma-separated keywords; empty means send all posts |
-| `POLL_INTERVAL` | No | RSS polling interval in seconds; default is `30` |
-| `PTT_RSS_URL` | No | RSS source URL |
-
-Example keyword configuration:
-
-```text
-KEYWORDS=五月天,讓票,徵票,mayday
-```
-
-## Run Locally
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-Set the required environment variables and start the service:
-
-```bash
-gunicorn app:app
-```
-
-The application exposes:
-
-- `/` — service status and configured keyword filter
-- `/health` — lightweight health check
-
 ## Deployment
 
-`render.yaml` contains the Render web-service configuration. The deployed service runs with:
+The repository includes a Render service definition in `render.yaml`.
 
-```bash
-gunicorn app:app
-```
+Connect the repository to Render, configure the required Telegram environment variables, and ensure the build installs the dependencies (for example, with `pip install -r requirements.txt`). The current configuration leaves the build command empty, so verify dependency installation in the deployment environment.
 
-## Current Limitations
+The configured start command is `gunicorn app:app`. Keep the deployment at one worker and one instance with the current in-memory architecture. Automatic deployment is enabled in the service definition.
 
-- Processed URLs are stored in memory and reset after a restart.
-- The RSS monitor runs in a background thread inside the web process.
-- Multiple Gunicorn workers could create duplicate monitoring loops.
+## Engineering Trade-offs and Limitations
 
-## Future Improvements
+| Current design | Trade-off |
+| --- | --- |
+| Periodic polling | Simple to operate, but delivery latency depends on polling, feed freshness, and network requests |
+| In-memory URL tracking | No external database required, but state is lost on restart and grows over time |
+| Background thread in web process | Minimal infrastructure, but monitoring is coupled to web-process lifecycle |
+| Substring keyword matching | Easy to configure, but cannot reliably distinguish ticket offers from requests |
+| Basic health endpoint | Confirms HTTP responsiveness, not end-to-end pipeline health |
 
-- Persist processed posts with Redis or a database
-- Move RSS monitoring to a dedicated background worker
-- Add automated tests and CI
-- Extract structured fields such as event, date, venue, quantity, and price
-- Build analytics for ticket-post volume and trends
-- Apply NLP for post classification and information extraction
+Article retrieval failures currently return empty content, which may cause body-only matches to be missed. Failed Telegram HTTP requests can be retried on subsequent polls while the entry remains in the feed; there is no durable retry queue or exactly-once delivery guarantee.
+
+## Roadmap
+
+- [ ] Persist processed article IDs using Redis or a database.
+- [ ] Separate the ingestion worker from the HTTP service.
+- [ ] Add unit tests, integration tests, and continuous integration.
+- [ ] Improve request timeouts, retry policies, and pipeline health monitoring.
+- [ ] Extract structured ticket attributes such as artist, date, venue, quantity, and price.
+- [ ] Explore NLP-based post classification and ticket-market analytics.
 
 ## Author
 
