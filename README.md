@@ -9,6 +9,10 @@
 
 A lightweight, near-real-time data ingestion and notification service that monitors Taiwan's PTT Drama-Ticket board and delivers relevant ticket listings to Telegram.
 
+## RSS fallback and access limitations
+
+If article retrieval fails, alerts use the RSS title, link and available summary, explicitly labeled as incomplete. HTTP 403 pauses article requests for one hour; RSS polling continues. Keywords found only in unavailable article bodies may be missed. The `/health` endpoint reports article status and latest poll counts. Article GETs retain bounded retries; RSS uses feedparser's default transport.
+
 ## V2 implementation notes
 
 The database-free V2 uses a bounded in-memory TTL cache (10,000 URLs, seven days), modular collection/filtering/notification code, HTTP timeouts and bounded GET retries with exponential backoff, and conservative regex extraction of labeled dates, prices and quantities. Telegram failures are retried on later polls rather than immediately to reduce duplicate delivery risk. Gunicorn starts the monitor after worker initialization; use one worker and one instance. Run tests with `python -m pytest -q` after installing pytest. GitHub Actions runs the test suite. Restart-related duplicates remain possible. The example notification is illustrative, not a verified screenshot.
@@ -360,3 +364,8 @@ ptt-ticket-alert-bot/
 ## 作者
 
 Yu-shan Huang
+
+
+### RSS 降級機制與限制
+
+文章擷取失敗時，改用 RSS 標題、連結及可用摘要發送通知，並標示內文不完整。遇到 HTTP 403 時暫停文章請求一小時，RSS 輪詢繼續。若關鍵字只出現在無法取得的內文，可能漏掉通知。`/health` 提供文章狀態與最近輪詢統計。文章 GET 保留逾時與有限重試，RSS 使用 feedparser 預設傳輸方式。
