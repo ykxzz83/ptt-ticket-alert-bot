@@ -1,4 +1,5 @@
 import time
+import logging
 import requests
 import feedparser
 from bs4 import BeautifulSoup
@@ -6,7 +7,7 @@ from bs4 import BeautifulSoup
 def get(url):
     for attempt in range(3):
         try:
-            response = requests.get(url, timeout=(5, 10), headers={"User-Agent": "PTT-Ticket-Alert/2.0"})
+            response = requests.get(url, timeout=(5, 10), headers={"User-Agent": "Mozilla/5.0"})
             response.raise_for_status()
             return response
         except requests.RequestException as exc:
@@ -16,8 +17,13 @@ def get(url):
 
 def fetch_feed(url):
     feed = feedparser.parse(get(url).content)
-    if feed.bozo:
-        raise ValueError("Invalid feed")
+    if feed.get("bozo"):
+        reason = type(feed.get("bozo_exception")).__name__
+        if not feed.entries:
+            raise ValueError(f"RSS parse failed: {reason}")
+        logging.warning("RSS parse warning: %s; retaining %d entries", reason, len(feed.entries))
+    if not feed.entries and not feed.get("version"):
+        raise ValueError("Response is not a recognized RSS or Atom feed")
     return feed.entries
 
 def fetch_article(url):
