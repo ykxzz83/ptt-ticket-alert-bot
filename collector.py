@@ -16,7 +16,11 @@ def get(url):
             time.sleep(2 ** attempt)
 
 def fetch_feed(url):
-    feed = feedparser.parse(get(url).content)
+    # Restore the original feedparser transport; article requests retain timeouts.
+    feed = feedparser.parse(url)
+    status = feed.get("status")
+    if status is not None and status >= 400:
+        raise ValueError(f"RSS HTTP {status}")
     if feed.get("bozo"):
         reason = type(feed.get("bozo_exception")).__name__
         if not feed.entries:
